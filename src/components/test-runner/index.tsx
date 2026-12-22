@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { GeneratedRoomViewer } from "@/components/room-capture/generated-room-viewer";
 import studio from "@/components/room-capture/room-capture.module.css";
+import { CAPTURE_COLUMNS, TOTAL_CAPTURE_SLOTS } from "@/lib/capture-plan";
 import { toPanoramaMethod } from "@/lib/panorama-method";
 import type { GeneratedRoomRecord, PanoramaQualityReport, SharedRoomProject } from "@/types/capture";
 
@@ -63,6 +64,11 @@ function readQuality(headers: Headers): PanoramaQualityReport {
 
 function sourceKey(source: Source) {
   return `${source.kind}:${source.id}`;
+}
+
+/** Captures from before the 12-direction plan cannot go through today's stitcher. */
+function isRunnable(source: Source) {
+  return source.kind === "case" || source.photoCount === CAPTURE_COLUMNS || source.photoCount === TOTAL_CAPTURE_SLOTS;
 }
 
 function percent(value: number) {
@@ -220,6 +226,7 @@ export function TestRunner() {
   const renderRow = (source: Source) => {
     const key = sourceKey(source);
     const result = results[key];
+    const runnable = isRunnable(source);
     return (
       <li key={key} className={styles.row} data-selected={selected === key} data-status={result?.status ?? "idle"}>
         <button type="button" className={styles.rowMain} onClick={() => setSelected(key)} disabled={!result}>
@@ -229,6 +236,9 @@ export function TestRunner() {
           <span>
             <strong>{source.name}</strong>
             <small>{source.photoCount} photos · {source.detail}</small>
+            {runnable ? null : (
+              <small>Older capture format. Only {CAPTURE_COLUMNS} or {TOTAL_CAPTURE_SLOTS} photo scans can be re-run.</small>
+            )}
             {result && result.status !== "running" ? (
               <small className={styles.metrics}>
                 {result.status === "failed"
@@ -240,11 +250,11 @@ export function TestRunner() {
         </button>
         <div className={styles.rowActions}>
           {source.kind === "project" ? (
-            <button type="button" onClick={() => void promote(source.project)} disabled={anyRunning} aria-label={`Save ${source.name} as a test case`}>
+            <button type="button" onClick={() => void promote(source.project)} disabled={anyRunning || !runnable} aria-label={`Save ${source.name} as a test case`}>
               <FolderInput aria-hidden="true" /> Keep
             </button>
           ) : null}
-          <button type="button" onClick={() => void run(source)} disabled={anyRunning} aria-label={`Run ${source.name}`}>
+          <button type="button" onClick={() => void run(source)} disabled={anyRunning || !runnable} aria-label={`Run ${source.name}`}>
             <Play aria-hidden="true" /> Run
           </button>
         </div>
