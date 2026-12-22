@@ -222,7 +222,7 @@ export function RoomStudio() {
 
   useEffect(() => () => { stopCamera(); releaseThumbnails(); }, [stopCamera, releaseThumbnails]);
 
-  const startCamera = useCallback(async (requestedDeviceId?: string) => {
+  const startCamera = useCallback(async (requestedDeviceId?: string, zoomToRestore?: number) => {
     setError(null);
     if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
       setCameraMode("denied");
@@ -265,7 +265,14 @@ export function RoomStudio() {
             hardware: true,
           }
         : defaultZoomRange;
-      const requestedZoom = Number(settings?.zoom);
+      let requestedZoom = Number(settings?.zoom);
+      if (zoomToRestore !== undefined) {
+        // A fresh track starts at its own zoom, so put the scan's zoom back.
+        if (nextZoomRange.hardware && zoomToRestore !== requestedZoom) {
+          await videoTrack.applyConstraints({ advanced: [{ zoom: zoomToRestore } as ZoomConstraint] });
+        }
+        requestedZoom = zoomToRestore;
+      }
       const initialZoom = Number.isFinite(requestedZoom)
         ? Math.max(nextZoomRange.min, Math.min(nextZoomRange.max, requestedZoom))
         : Math.max(nextZoomRange.min, Math.min(nextZoomRange.max, 1));
@@ -307,6 +314,8 @@ export function RoomStudio() {
       setCameraMode("live");
       return true;
     } catch {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
       setCameraMode("denied");
       setError("Camera access was blocked. Allow camera and motion access in the browser, then retry.");
       return false;
@@ -336,6 +345,11 @@ export function RoomStudio() {
     }
     setCaptureZoom(nextZoom);
   };
+
+  /** Reopens the camera with the lens and zoom the scan has used so far. */
+  const reopenCamera = () => frames.length > 0
+    ? startCamera(activeCameraId || undefined, captureZoom)
+    : startCamera();
 
   const switchCameraLens = async (deviceId: string) => {
     if (!deviceId || deviceId === activeCameraId || frames.length > 0) return;
@@ -441,7 +455,7 @@ export function RoomStudio() {
     retakeSequenceRef.current = sequence;
     setRetakeSequence(sequence);
     if (!keepError) setError(null);
-    const cameraReady = streamRef.current ? true : await startCamera();
+    const cameraReady = streamRef.current ? true : await reopenCamera();
     if (cameraReady) aimManually(sequence);
   };
 
@@ -944,7 +958,7 @@ export function RoomStudio() {
                 </div>
                 {error ? <p className={styles.errorMessage} role="alert">{error}</p> : null}
                 {cameraMode === "denied" && liveCameraAvailable ? (
-                  <button className={styles.retryCamera} type="button" onClick={() => void startCamera()}>
+                  <button className={styles.retryCamera} type="button" onClick={() => void reopenCamera()}>
                     <Camera aria-hidden="true" /> Retry live camera
                   </button>
                 ) : null}
